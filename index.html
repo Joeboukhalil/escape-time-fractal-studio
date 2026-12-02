@@ -1,0 +1,1435 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Escape-Time Fractal Studio</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            obsidian: {
+              950: '#07080c',
+              900: '#0d0f17',
+              850: '#131622',
+              800: '#1a1e2e',
+              700: '#262c42',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0d0f17;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #262c42;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b4466;
+    }
+    input[type='range'] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type='range']::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: #1a1e2e;
+      border: 1px solid #262c42;
+    }
+    input[type='range']::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -6px;
+      background-color: #818cf8;
+      height: 16px;
+      width: 16px;
+      border-radius: 9999px;
+      border: 2px solid #0d0f17;
+      box-shadow: 0 0 10px rgba(129, 140, 248, 0.5);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+    input[type='range']::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background-color: #a5b4fc;
+    }
+    canvas {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+  </style>
+</head>
+<body class="bg-obsidian-950 text-slate-100 font-sans antialiased overflow-x-hidden min-h-screen flex flex-col lg:flex-row">
+
+  <!-- Main Viewport Area (GPU WebGL Canvas & Floating HUD) -->
+  <main class="relative flex-1 flex flex-col min-h-[56vh] lg:h-screen bg-obsidian-950 overflow-hidden select-none">
+    <!-- Top Floating Header / Telemetry Bar -->
+    <header class="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <div class="pointer-events-auto flex items-center gap-2.5 bg-obsidian-900/85 backdrop-blur-md border border-obsidian-700/80 px-3.5 py-2 rounded-2xl shadow-xl">
+        <div id="gpuStatusDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400"></div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-xs sm:text-sm font-semibold tracking-tight text-white leading-none">Escape-Time Fractal Studio</h1>
+            <span id="gpuEngineBadge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">GPU 60FPS</span>
+          </div>
+          <p id="hudFormula" class="text-[11px] font-mono text-indigo-300 mt-1">Julia Set · z² + c</p>
+        </div>
+      </div>
+
+      <!-- Complex Parameter & Zoom Pill -->
+      <div class="pointer-events-auto flex items-center gap-3 bg-obsidian-900/85 backdrop-blur-md border border-obsidian-700/80 px-3.5 py-2 rounded-2xl shadow-xl text-[11px] font-mono">
+        <div class="hidden sm:block">
+          <span class="text-slate-400">c = </span>
+          <span id="hudParamC" class="text-emerald-300">-0.7454 + 0.1130i</span>
+        </div>
+        <div class="hidden sm:block h-3.5 w-[1px] bg-obsidian-700"></div>
+        <div>
+          <span class="text-slate-400">Zoom: </span>
+          <span id="hudZoom" class="text-amber-300">1.00×</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Interactive Fractal Canvas Container -->
+    <div id="canvasWrapper" class="relative w-full h-full flex-1 flex items-center justify-center cursor-grab active:cursor-grabbing">
+      <canvas id="fractalCanvas" class="w-full h-full block"></canvas>
+    </div>
+
+    <!-- Bottom Floating Canvas Action Bar -->
+    <div class="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <!-- Navigation Hint -->
+      <div class="pointer-events-auto hidden md:flex items-center gap-2 bg-obsidian-900/80 backdrop-blur-md border border-obsidian-700/70 px-3 py-1.5 rounded-xl text-[11px] text-slate-300">
+        <span>Click/Tap: Zoom In</span>
+        <span class="text-obsidian-700">•</span>
+        <span>Shift+Click / Double-Tap: Zoom Out</span>
+        <span class="text-obsidian-700">•</span>
+        <span>Drag: Pan · Pinch/Scroll: Zoom</span>
+      </div>
+
+      <!-- Quick Zoom & Reset Buttons -->
+      <div class="pointer-events-auto flex items-center gap-1.5 ml-auto bg-obsidian-900/85 backdrop-blur-md border border-obsidian-700/80 p-1.5 rounded-2xl shadow-xl">
+        <button id="btnZoomIn" title="Zoom In" class="p-2.5 sm:px-3 sm:py-2 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 active:scale-95 text-slate-200 transition flex items-center gap-1 text-xs font-medium">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 8v6m-3-3h6m5 0a8 8 0 11-16 0 8 8 0 0116 0z"/></svg>
+          <span class="hidden sm:inline">In</span>
+        </button>
+        <button id="btnZoomOut" title="Zoom Out" class="p-2.5 sm:px-3 sm:py-2 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 active:scale-95 text-slate-200 transition flex items-center gap-1 text-xs font-medium">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M8 11h6m5 0a8 8 0 11-16 0 8 8 0 0116 0z"/></svg>
+          <span class="hidden sm:inline">Out</span>
+        </button>
+        <button id="btnResetView" title="Reset Camera" class="p-2.5 sm:px-3 sm:py-2 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 active:scale-95 text-slate-200 transition flex items-center gap-1 text-xs font-medium">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          <span>Reset</span>
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Right / Bottom Studio Control Panel -->
+  <aside class="w-full lg:w-[390px] xl:w-[420px] lg:h-screen lg:overflow-y-auto bg-obsidian-900 border-t lg:border-t-0 lg:border-l border-obsidian-800 p-4 sm:p-5 flex flex-col gap-5 z-20 shadow-2xl">
+    
+    <!-- Section 1: Secret Code / Seed Engine -->
+    <section class="bg-obsidian-850 border border-obsidian-700/80 rounded-2xl p-4 shadow-lg">
+      <div class="flex items-center justify-between mb-2">
+        <label for="seedInput" class="text-xs font-semibold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+          Secret Code / Seed
+        </label>
+        <button id="btnCopySeed" type="button" class="text-[11px] text-slate-400 hover:text-indigo-300 transition flex items-center gap-1 px-2 py-0.5 rounded-lg hover:bg-obsidian-800">
+          <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+          <span>Copy Code</span>
+        </button>
+      </div>
+
+      <div class="flex gap-2">
+        <input
+          id="seedInput"
+          type="text"
+          value="COSMOS-7749"
+          placeholder="Type any word, phrase, or code..."
+          autocomplete="off"
+          spellcheck="false"
+          class="flex-1 min-w-0 bg-obsidian-950 border border-obsidian-700 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 rounded-xl px-3.5 py-2.5 text-sm font-mono text-white placeholder-slate-500 outline-none transition"
+        />
+        <button
+          id="btnRandomSeed"
+          type="button"
+          title="Generate Random Code"
+          class="px-3.5 py-2.5 rounded-xl bg-obsidian-800 hover:bg-obsidian-700 border border-obsidian-700 text-amber-300 hover:text-amber-200 active:scale-95 transition flex items-center justify-center shrink-0"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <rect x="3" y="3" width="18" height="18" rx="4" />
+            <circle cx="8.5" cy="8.5" r="1" fill="currentColor" />
+            <circle cx="15.5" cy="8.5" r="1" fill="currentColor" />
+            <circle cx="12" cy="12" r="1" fill="currentColor" />
+            <circle cx="8.5" cy="15.5" r="1" fill="currentColor" />
+            <circle cx="15.5" cy="15.5" r="1" fill="currentColor" />
+          </svg>
+        </button>
+      </div>
+
+      <button
+        id="btnGenerate"
+        type="button"
+        class="mt-3 w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+        <span>Generate From Code</span>
+      </button>
+
+      <!-- Quick Sample Code Pills -->
+      <div class="mt-3 pt-3 border-t border-obsidian-800 flex flex-wrap items-center gap-1.5">
+        <span class="text-[11px] text-slate-400 mr-1">Try:</span>
+        <button type="button" data-sample="NEBULA-99" class="sample-pill text-[11px] font-mono px-2 py-1 rounded-lg bg-obsidian-900 hover:bg-obsidian-800 border border-obsidian-700/70 text-slate-300 transition">NEBULA-99</button>
+        <button type="button" data-sample="GOLDEN-PHI" class="sample-pill text-[11px] font-mono px-2 py-1 rounded-lg bg-obsidian-900 hover:bg-obsidian-800 border border-obsidian-700/70 text-slate-300 transition">GOLDEN-PHI</button>
+        <button type="button" data-sample="PHOENIX-X" class="sample-pill text-[11px] font-mono px-2 py-1 rounded-lg bg-obsidian-900 hover:bg-obsidian-800 border border-obsidian-700/70 text-slate-300 transition">PHOENIX-X</button>
+        <button type="button" data-sample="EULER-2718" class="sample-pill text-[11px] font-mono px-2 py-1 rounded-lg bg-obsidian-900 hover:bg-obsidian-800 border border-obsidian-700/70 text-slate-300 transition">EULER-2718</button>
+      </div>
+    </section>
+
+    <!-- Section 2: Mathematical & Color Controls -->
+    <section class="bg-obsidian-850 border border-obsidian-700/80 rounded-2xl overflow-hidden">
+      <button id="toggleTuningBtn" type="button" class="w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-obsidian-800/50 transition">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-200 flex items-center gap-2">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+          Formula & Palette Controls
+        </span>
+        <svg id="tuningChevron" class="w-4 h-4 text-slate-400 transition-transform duration-200 rotate-180" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+      </button>
+
+      <div id="tuningBody" class="px-4 pb-4 pt-1 flex flex-col gap-4 border-t border-obsidian-800/80">
+        <!-- Formula Family -->
+        <div>
+          <label for="formulaSelect" class="block text-xs font-medium text-slate-300 mb-1.5">Escape-Time Formula</label>
+          <select id="formulaSelect" class="w-full bg-obsidian-950 border border-obsidian-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 outline-none focus:border-indigo-400 transition">
+            <option value="auto">Auto-Derived from Code</option>
+            <option value="julia">Classic Julia (z² + c)</option>
+            <option value="multibrot">Multibrot Julia (zᵈ + c)</option>
+            <option value="burningship">Burning Ship Julia (|Re| + i|Im|)² + c</option>
+            <option value="tricorn">Tricorn / Mandelbar (conj(z)² + c)</option>
+            <option value="phoenix">Phoenix Fractal (z² + c + p·zₙ₋₁)</option>
+            <option value="trig">Complex Sine / Cosine Escape</option>
+          </select>
+        </div>
+
+        <!-- Color Palette -->
+        <div>
+          <label for="paletteSelect" class="block text-xs font-medium text-slate-300 mb-1.5">Color Harmonics</label>
+          <select id="paletteSelect" class="w-full bg-obsidian-950 border border-obsidian-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 outline-none focus:border-indigo-400 transition">
+            <option value="auto">Auto-Derived Cosine Palette</option>
+            <option value="obsidian_gold">Obsidian & Molten Gold</option>
+            <option value="cyber_neon">Cyberpunk Ultraviolet & Cyan</option>
+            <option value="abyssal_ocean">Bioluminescent Abyssal Ocean</option>
+            <option value="solar_flare">Solar Corona & Crimson</option>
+            <option value="psychedelic">Prismatic Harmonic Spectrum</option>
+            <option value="monochrome">Gallery Silver & Ink</option>
+          </select>
+        </div>
+
+        <!-- Max Iterations Slider -->
+        <div>
+          <div class="flex justify-between items-center text-xs mb-1.5">
+            <label for="iterSlider" class="font-medium text-slate-300">Max Iterations (Detail)</label>
+            <span id="iterValue" class="font-mono text-indigo-300 bg-obsidian-950 px-2 py-0.5 rounded-md border border-obsidian-800">220</span>
+          </div>
+          <input id="iterSlider" type="range" min="64" max="512" step="8" value="220" class="w-full" />
+        </div>
+
+        <!-- Hue Shift Slider -->
+        <div>
+          <div class="flex justify-between items-center text-xs mb-1.5">
+            <label for="hueSlider" class="font-medium text-slate-300">Phase / Hue Shift</label>
+            <span id="hueValue" class="font-mono text-emerald-300 bg-obsidian-950 px-2 py-0.5 rounded-md border border-obsidian-800">0°</span>
+          </div>
+          <input id="hueSlider" type="range" min="0" max="360" step="1" value="0" class="w-full" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Bulletproof High-Resolution PNG Export -->
+    <section class="bg-obsidian-850 border border-obsidian-700/80 rounded-2xl p-4 flex flex-col gap-3 mt-auto">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          Export Artwork
+        </span>
+        <span class="text-[11px] font-mono text-slate-400">Lossless PNG</span>
+      </div>
+
+      <div>
+        <label for="exportResSelect" class="sr-only">Export Resolution</label>
+        <select id="exportResSelect" class="w-full bg-obsidian-950 border border-obsidian-700 rounded-xl px-3 py-2.5 text-xs text-slate-100 outline-none focus:border-indigo-400 transition">
+          <option value="1080x1080">Square HD — 1080 × 1080 px</option>
+          <option value="1920x1080" selected>Widescreen Full HD — 1920 × 1080 px</option>
+          <option value="2048x2048">Ultra Gallery Square — 2048 × 2048 px</option>
+          <option value="3840x2160">4K Masterpiece — 3840 × 2160 px</option>
+        </select>
+      </div>
+
+      <button
+        id="btnDownload"
+        type="button"
+        class="relative overflow-hidden w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2 disabled:opacity-90 disabled:cursor-wait"
+      >
+        <div id="downloadProgressFill" class="absolute inset-y-0 left-0 bg-emerald-400/30 transition-all duration-100 pointer-events-none" style="width: 0%"></div>
+        <svg id="downloadIcon" class="w-4 h-4 relative z-10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        <span id="downloadBtnText" class="relative z-10">Download High-Res PNG</span>
+      </button>
+    </section>
+
+    <!-- Toast Notification Banner (No alert() used) -->
+    <div id="toastBanner" class="hidden items-center justify-between gap-2 bg-obsidian-800 border border-indigo-500/40 text-indigo-200 px-3.5 py-2.5 rounded-xl text-xs shadow-lg">
+      <span id="toastMessage">Ready!</span>
+    </div>
+  </aside>
+
+  <script>
+    /**
+     * ============================================================================
+     * LAG-FREE GPU ESCAPE-TIME FRACTAL STUDIO
+     * 1. Real-Time WebGL Fragment Shader (60 FPS on Mobile & Desktop, Zero Freeze)
+     * 2. Tiled Offscreen WebGL + Async toBlob() Export (Up to 4K 3840x2160)
+     * 3. Non-Blocking Chunked CPU Canvas2D Fallback (16ms Frame Budget)
+     * ============================================================================
+     */
+
+    (function () {
+      'use strict';
+
+      // --------------------------------------------------------------------------
+      // 1. DETERMINISTIC SEED HASHING (MurmurHash3 32-bit + Mulberry32 PRNG)
+      // --------------------------------------------------------------------------
+      function murmurHash3(str) {
+        const key = String(str || 'COSMOS-7749').trim();
+        let h1 = 0xdeadbeef;
+        const c1 = 0xcc9e2d51;
+        const c2 = 0x1b873593;
+
+        for (let i = 0; i < key.length; i++) {
+          let k1 = key.charCodeAt(i);
+          k1 = Math.imul(k1, c1);
+          k1 = (k1 << 15) | (k1 >>> 17);
+          k1 = Math.imul(k1, c2);
+          h1 ^= k1;
+          h1 = (h1 << 13) | (h1 >>> 19);
+          h1 = (Math.imul(h1, 5) + 0xe6546b64) | 0;
+        }
+
+        h1 ^= key.length;
+        h1 ^= h1 >>> 16;
+        h1 = Math.imul(h1, 0x85ebca6b);
+        h1 ^= h1 >>> 13;
+        h1 = Math.imul(h1, 0xc2b2ae35);
+        h1 ^= h1 >>> 16;
+        return h1 >>> 0;
+      }
+
+      function createMulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      // --------------------------------------------------------------------------
+      // 2. CURATED BOUNDARY SEEDS & FORMULA PARAMETER SYNTHESIS
+      // --------------------------------------------------------------------------
+      const JULIA_ANCHORS = [
+        { re: -0.74543, im: 0.11301 },
+        { re: -0.8, im: 0.156 },
+        { re: -0.4, im: 0.6 },
+        { re: 0.285, im: 0.01 },
+        { re: -0.70176, im: -0.3842 },
+        { re: -0.835, im: -0.2321 },
+        { re: -0.7269, im: 0.1889 },
+        { re: 0.355, im: 0.355 },
+        { re: -0.54, im: 0.54 },
+        { re: 0.37, im: -0.1 },
+        { re: -0.123, im: 0.745 },
+        { re: 0.32, im: 0.043 },
+      ];
+
+      const BURNING_SHIP_ANCHORS = [
+        { re: -0.598, im: -0.925 },
+        { re: -0.45, im: -0.62 },
+        { re: -0.72, im: -0.34 },
+        { re: 0.28, im: -0.52 },
+        { re: -0.18, im: -0.78 },
+        { re: -0.85, im: -0.24 },
+      ];
+
+      const PHOENIX_ANCHORS = [
+        { re: 0.5667, im: 0.0, pRe: -0.5, pIm: 0.0 },
+        { re: 0.269, im: 0.0, pRe: -0.35, pIm: 0.05 },
+        { re: -0.2, im: 0.35, pRe: 0.25, pIm: -0.1 },
+        { re: 0.42, im: -0.15, pRe: -0.42, pIm: 0.08 },
+      ];
+
+      const PALETTE_PRESETS = {
+        obsidian_gold: {
+          a: [0.45, 0.35, 0.22],
+          b: [0.48, 0.40, 0.25],
+          c: [1.0, 1.0, 1.0],
+          d: [0.00, 0.10, 0.25],
+        },
+        cyber_neon: {
+          a: [0.50, 0.50, 0.55],
+          b: [0.50, 0.50, 0.45],
+          c: [1.0, 1.0, 1.0],
+          d: [0.55, 0.20, 0.85],
+        },
+        abyssal_ocean: {
+          a: [0.18, 0.45, 0.55],
+          b: [0.22, 0.45, 0.45],
+          c: [1.0, 1.0, 1.0],
+          d: [0.45, 0.15, 0.05],
+        },
+        solar_flare: {
+          a: [0.55, 0.28, 0.18],
+          b: [0.45, 0.42, 0.30],
+          c: [1.0, 1.0, 0.8],
+          d: [0.00, 0.15, 0.35],
+        },
+        psychedelic: {
+          a: [0.50, 0.50, 0.50],
+          b: [0.50, 0.50, 0.50],
+          c: [2.0, 2.0, 2.0],
+          d: [0.00, 0.33, 0.67],
+        },
+        monochrome: {
+          a: [0.50, 0.50, 0.50],
+          b: [0.48, 0.48, 0.48],
+          c: [1.0, 1.0, 1.0],
+          d: [0.0, 0.0, 0.0],
+        },
+      };
+
+      const FAMILY_IDS = {
+        julia: 0,
+        multibrot: 1,
+        burningship: 2,
+        tricorn: 3,
+        phoenix: 4,
+        trig: 5,
+      };
+
+      function deriveConfigFromSeed(seedStr, overrides) {
+        const hash = murmurHash3(seedStr);
+        const rng = createMulberry32(hash);
+
+        const families = ['julia', 'multibrot', 'burningship', 'tricorn', 'phoenix', 'trig'];
+        const autoFamily = families[Math.floor(rng() * families.length)];
+        const family = overrides.formula !== 'auto' ? overrides.formula : autoFamily;
+
+        let cRe = 0;
+        let cIm = 0;
+        let power = 2;
+        let pRe = -0.5;
+        let pIm = 0;
+        let trigMode = Math.floor(rng() * 2);
+        let defaultZoom = 0.92;
+        let defaultCenterX = 0.0;
+        let defaultCenterY = 0.0;
+        const rotation = (rng() - 0.5) * 0.65;
+
+        if (family === 'julia') {
+          const anchor = JULIA_ANCHORS[Math.floor(rng() * JULIA_ANCHORS.length)];
+          cRe = anchor.re + (rng() - 0.5) * 0.04;
+          cIm = anchor.im + (rng() - 0.5) * 0.04;
+          defaultZoom = 0.92;
+        } else if (family === 'multibrot') {
+          const powers = [3, 4, 5];
+          power = powers[Math.floor(rng() * powers.length)];
+          const angle = rng() * Math.PI * 2;
+          const radius = 0.56 + rng() * 0.22;
+          cRe = Math.cos(angle) * radius;
+          cIm = Math.sin(angle) * radius;
+          defaultZoom = 0.95;
+        } else if (family === 'burningship') {
+          const anchor = BURNING_SHIP_ANCHORS[Math.floor(rng() * BURNING_SHIP_ANCHORS.length)];
+          cRe = anchor.re + (rng() - 0.5) * 0.05;
+          cIm = anchor.im + (rng() - 0.5) * 0.05;
+          defaultZoom = 0.85;
+        } else if (family === 'tricorn') {
+          const angle = rng() * Math.PI * 2;
+          const radius = 0.44 + rng() * 0.25;
+          cRe = Math.cos(angle) * radius;
+          cIm = Math.sin(angle) * radius;
+          defaultZoom = 0.88;
+        } else if (family === 'phoenix') {
+          const anchor = PHOENIX_ANCHORS[Math.floor(rng() * PHOENIX_ANCHORS.length)];
+          cRe = anchor.re + (rng() - 0.5) * 0.045;
+          cIm = anchor.im + (rng() - 0.5) * 0.045;
+          pRe = anchor.pRe + (rng() - 0.5) * 0.05;
+          pIm = anchor.pIm + (rng() - 0.5) * 0.05;
+          defaultZoom = 0.92;
+        } else if (family === 'trig') {
+          cRe = 0.75 + (rng() - 0.5) * 0.42;
+          cIm = 0.25 + (rng() - 0.5) * 0.42;
+          defaultZoom = 0.65;
+        }
+
+        const autoPalette = {
+          a: [0.44 + rng() * 0.14, 0.44 + rng() * 0.14, 0.46 + rng() * 0.14],
+          b: [0.40 + rng() * 0.12, 0.40 + rng() * 0.12, 0.40 + rng() * 0.12],
+          c: [1.0, 1.0, 1.0],
+          d: [rng(), rng(), rng()],
+        };
+
+        const palette =
+          overrides.palette !== 'auto' && PALETTE_PRESETS[overrides.palette]
+            ? PALETTE_PRESETS[overrides.palette]
+            : autoPalette;
+
+        const colorFrequency = 0.075 + rng() * 0.10;
+        const interiorGlow = rng() > 0.3 ? 1.0 : 0.0;
+
+        return {
+          seedStr,
+          hash,
+          family,
+          familyId: FAMILY_IDS[family] || 0,
+          cRe,
+          cIm,
+          power,
+          pRe,
+          pIm,
+          trigMode,
+          rotation,
+          palette,
+          colorFrequency,
+          interiorGlow,
+          defaultZoom,
+          defaultCenterX,
+          defaultCenterY,
+          maxIter: overrides.maxIter,
+          hueShift: overrides.hueShift / 360,
+        };
+      }
+
+      // --------------------------------------------------------------------------
+      // 3. GPU WEBGL SHADER ENGINE (60 FPS INSTANT RENDERER)
+      // --------------------------------------------------------------------------
+      const VERTEX_SHADER_SRC = `
+        attribute vec2 a_position;
+        void main() {
+          gl_Position = vec4(a_position, 0.0, 1.0);
+        }
+      `;
+
+      const FRAGMENT_SHADER_SRC = `
+        precision highp float;
+
+        uniform vec2 u_resolution;
+        uniform vec2 u_tileOffset;
+        uniform vec2 u_fullResolution;
+
+        uniform vec2 u_center;
+        uniform float u_zoom;
+        uniform float u_rotation;
+
+        uniform int u_family;
+        uniform vec2 u_c;
+        uniform float u_power;
+        uniform vec2 u_phoenixP;
+        uniform int u_trigMode;
+        uniform int u_maxIter;
+
+        uniform vec3 u_palA;
+        uniform vec3 u_palB;
+        uniform vec3 u_palC;
+        uniform vec3 u_palD;
+        uniform float u_colorFreq;
+        uniform float u_hueShift;
+        uniform float u_interiorGlow;
+
+        const float PI = 3.14159265359;
+        const float TWO_PI = 6.28318530718;
+
+        vec2 cMul(vec2 a, vec2 b) {
+          return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+        }
+
+        vec2 cPow(vec2 z, float p) {
+          float r2 = dot(z, z);
+          if (r2 == 0.0) return vec2(0.0);
+          float r = pow(r2, 0.5 * p);
+          float theta = atan(z.y, z.x) * p;
+          return vec2(r * cos(theta), r * sin(theta));
+        }
+
+        vec2 cTrig(vec2 z, int mode) {
+          // Clamp imaginary component to prevent IEEE-754 float overflow
+          float y = clamp(z.y, -10.0, 10.0);
+          float ep = exp(y);
+          float en = 1.0 / ep;
+          float sinhY = 0.5 * (ep - en);
+          float coshY = 0.5 * (ep + en);
+          if (mode == 0) {
+            return vec2(sin(z.x) * coshY, cos(z.x) * sinhY);
+          } else {
+            return vec2(cos(z.x) * coshY, -sin(z.x) * sinhY);
+          }
+        }
+
+        void main() {
+          // Global pixel coordinate (supports tiled high-res offscreen rendering)
+          vec2 globalFrag = gl_FragCoord.xy + u_tileOffset;
+          // Flip Y so top-left aligns with standard 2D screen coordinates
+          vec2 uv = vec2(globalFrag.x, u_fullResolution.y - globalFrag.y) / u_fullResolution - 0.5;
+
+          float aspect = u_fullResolution.x / u_fullResolution.y;
+          float baseScale = 3.2 / u_zoom;
+          vec2 scale = aspect >= 1.0 ? vec2(baseScale * aspect, baseScale) : vec2(baseScale, baseScale / aspect);
+
+          vec2 p = uv * scale;
+          float cr = cos(u_rotation);
+          float sr = sin(u_rotation);
+          p = vec2(p.x * cr - p.y * sr, p.x * sr + p.y * cr);
+
+          vec2 z = u_center + p;
+          vec2 prevZ = vec2(0.0);
+
+          float escapeSq = (u_family == 5) ? 256.0 : 64.0;
+          float logPower = (u_family == 1) ? log(max(2.0, u_power)) : log(2.0);
+
+          int escapedIter = -1;
+          float magSq = 0.0;
+          float minOrbit = 1e9;
+
+          for (int i = 0; i < 512; i++) {
+            if (i >= u_maxIter) break;
+
+            magSq = dot(z, z);
+            if (magSq > escapeSq) {
+              escapedIter = i;
+              break;
+            }
+            minOrbit = min(minOrbit, magSq);
+
+            if (u_family == 0) {
+              // Classic Julia: z^2 + c
+              z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + u_c;
+            } else if (u_family == 1) {
+              // Multibrot Julia: z^d + c
+              z = cPow(z, u_power) + u_c;
+            } else if (u_family == 2) {
+              // Burning Ship Julia
+              vec2 az = abs(z);
+              z = vec2(az.x * az.x - az.y * az.y, 2.0 * az.x * az.y) + u_c;
+            } else if (u_family == 3) {
+              // Tricorn / Mandelbar
+              z = vec2(z.x * z.x - z.y * z.y, -2.0 * z.x * z.y) + u_c;
+            } else if (u_family == 4) {
+              // Phoenix Fractal
+              vec2 nextZ = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + u_c + cMul(u_phoenixP, prevZ);
+              prevZ = z;
+              z = nextZ;
+            } else {
+              // Complex Sine / Cosine Escape
+              z = cMul(cTrig(z, u_trigMode), u_c);
+            }
+          }
+
+          vec3 col;
+          if (escapedIter < 0) {
+            if (u_interiorGlow > 0.5) {
+              float trap = clamp(sqrt(minOrbit) * 1.35, 0.0, 1.0);
+              float glow = pow(1.0 - trap, 3.0) * 0.34;
+              col = (u_palA + u_palB * 0.55) * glow;
+            } else {
+              col = vec3(0.027, 0.031, 0.047);
+            }
+          } else {
+            float logZn = log(max(magSq, 1.0001)) * 0.5;
+            float nu = log(max(1e-6, logZn / logPower)) / logPower;
+            float smoothIter = max(0.0, float(escapedIter) + 1.0 - nu);
+            float t = smoothIter * u_colorFreq + u_hueShift;
+
+            col = u_palA + u_palB * cos(TWO_PI * (u_palC * t + u_palD));
+          }
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      class WebGLFractalRenderer {
+        constructor(canvas, preserveBuffer = false) {
+          this.canvas = canvas;
+          this.gl =
+            canvas.getContext('webgl', {
+              alpha: false,
+              antialias: false,
+              depth: false,
+              stencil: false,
+              preserveDrawingBuffer: preserveBuffer,
+              powerPreference: 'high-performance',
+            }) ||
+            canvas.getContext('experimental-webgl', {
+              alpha: false,
+              preserveDrawingBuffer: preserveBuffer,
+            });
+
+          this.isSupported = Boolean(this.gl);
+          if (!this.isSupported) return;
+
+          this.initProgram();
+        }
+
+        compileShader(type, src) {
+          const gl = this.gl;
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, src);
+          gl.compileShader(shader);
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+            console.warn('Shader compile error:', gl.getShaderInfoLog(shader));
+            gl.deleteShader(shader);
+            return null;
+          }
+          return shader;
+        }
+
+        initProgram() {
+          const gl = this.gl;
+          const vs = this.compileShader(gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
+          const fs = this.compileShader(gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
+          if (!vs || !fs) {
+            this.isSupported = false;
+            return;
+          }
+
+          const program = gl.createProgram();
+          gl.attachShader(program, vs);
+          gl.attachShader(program, fs);
+          gl.linkProgram(program);
+
+          if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            console.warn('Program link error:', gl.getProgramInfoLog(program));
+            this.isSupported = false;
+            return;
+          }
+
+          this.program = program;
+          gl.useProgram(program);
+
+          // Fullscreen quad (-1..1)
+          const buffer = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+          gl.bufferData(
+            gl.ARRAY_BUFFER,
+            new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+            gl.STATIC_DRAW
+          );
+
+          const posLoc = gl.getAttribLocation(program, 'a_position');
+          gl.enableVertexAttribArray(posLoc);
+          gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+          // Cache uniform locations
+          this.u = {
+            resolution: gl.getUniformLocation(program, 'u_resolution'),
+            tileOffset: gl.getUniformLocation(program, 'u_tileOffset'),
+            fullResolution: gl.getUniformLocation(program, 'u_fullResolution'),
+            center: gl.getUniformLocation(program, 'u_center'),
+            zoom: gl.getUniformLocation(program, 'u_zoom'),
+            rotation: gl.getUniformLocation(program, 'u_rotation'),
+            family: gl.getUniformLocation(program, 'u_family'),
+            c: gl.getUniformLocation(program, 'u_c'),
+            power: gl.getUniformLocation(program, 'u_power'),
+            phoenixP: gl.getUniformLocation(program, 'u_phoenixP'),
+            trigMode: gl.getUniformLocation(program, 'u_trigMode'),
+            maxIter: gl.getUniformLocation(program, 'u_maxIter'),
+            palA: gl.getUniformLocation(program, 'u_palA'),
+            palB: gl.getUniformLocation(program, 'u_palB'),
+            palC: gl.getUniformLocation(program, 'u_palC'),
+            palD: gl.getUniformLocation(program, 'u_palD'),
+            colorFreq: gl.getUniformLocation(program, 'u_colorFreq'),
+            hueShift: gl.getUniformLocation(program, 'u_hueShift'),
+            interiorGlow: gl.getUniformLocation(program, 'u_interiorGlow'),
+          };
+        }
+
+        render(config, camera, tileOptions = null) {
+          if (!this.isSupported) return false;
+          const gl = this.gl;
+          gl.useProgram(this.program);
+
+          const w = this.canvas.width;
+          const h = this.canvas.height;
+          gl.viewport(0, 0, w, h);
+
+          const fullW = tileOptions ? tileOptions.fullWidth : w;
+          const fullH = tileOptions ? tileOptions.fullHeight : h;
+          const offX = tileOptions ? tileOptions.offsetX : 0;
+          const offY = tileOptions ? tileOptions.offsetY : 0;
+
+          gl.uniform2f(this.u.resolution, w, h);
+          gl.uniform2f(this.u.tileOffset, offX, offY);
+          gl.uniform2f(this.u.fullResolution, fullW, fullH);
+
+          gl.uniform2f(this.u.center, camera.centerX, camera.centerY);
+          gl.uniform1f(this.u.zoom, camera.zoom);
+          gl.uniform1f(this.u.rotation, config.rotation);
+
+          gl.uniform1i(this.u.family, config.familyId);
+          gl.uniform2f(this.u.c, config.cRe, config.cIm);
+          gl.uniform1f(this.u.power, config.power);
+          gl.uniform2f(this.u.phoenixP, config.pRe, config.pIm);
+          gl.uniform1i(this.u.trigMode, config.trigMode);
+          gl.uniform1i(this.u.maxIter, config.maxIter);
+
+          gl.uniform3fv(this.u.palA, config.palette.a);
+          gl.uniform3fv(this.u.palB, config.palette.b);
+          gl.uniform3fv(this.u.palC, config.palette.c);
+          gl.uniform3fv(this.u.palD, config.palette.d);
+          gl.uniform1f(this.u.colorFreq, config.colorFrequency);
+          gl.uniform1f(this.u.hueShift, config.hueShift);
+          gl.uniform1f(this.u.interiorGlow, config.interiorGlow);
+
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+          return true;
+        }
+      }
+
+      // --------------------------------------------------------------------------
+      // 4. NON-BLOCKING CHUNKED CPU FALLBACK (ONLY IF WEBGL IS UNAVAILABLE)
+      // --------------------------------------------------------------------------
+      class ChunkedCPURenderer {
+        constructor(canvas) {
+          this.canvas = canvas;
+          this.ctx = canvas.getContext('2d', { alpha: false });
+          this.activeToken = 0;
+        }
+
+        render(config, camera) {
+          const token = ++this.activeToken;
+          const width = this.canvas.width;
+          const height = this.canvas.height;
+          const imgData = this.ctx.createImageData(width, height);
+          const data = imgData.data;
+
+          const { cRe, cIm, palette, colorFrequency, maxIter, hueShift } = config;
+          const [aR, aG, aB] = palette.a;
+          const [bR, bG, bB] = palette.b;
+          const [cR, cG, cB] = palette.c;
+          const [dR, dG, dB] = palette.d;
+
+          const aspect = width / height;
+          const baseScale = 3.2 / camera.zoom;
+          const scaleX = aspect >= 1 ? baseScale * aspect : baseScale;
+          const scaleY = aspect >= 1 ? baseScale : baseScale / aspect;
+          const minX = camera.centerX - scaleX * 0.5;
+          const minY = camera.centerY - scaleY * 0.5;
+          const stepX = scaleX / width;
+          const stepY = scaleY / height;
+          const TWO_PI = Math.PI * 2;
+
+          let py = 0;
+          const processChunk = () => {
+            if (token !== this.activeToken) return;
+            const startTime = performance.now();
+
+            while (py < height && performance.now() - startTime < 14) {
+              const y0 = minY + py * stepY;
+              let idx = py * width * 4;
+              for (let px = 0; px < width; px++) {
+                let zr = minX + px * stepX;
+                let zi = y0;
+                let iter = 0;
+                let magSq = 0;
+                while (iter < maxIter) {
+                  const zr2 = zr * zr;
+                  const zi2 = zi * zi;
+                  magSq = zr2 + zi2;
+                  if (magSq > 64) break;
+                  zi = 2 * zr * zi + cIm;
+                  zr = zr2 - zi2 + cRe;
+                  iter++;
+                }
+                if (iter === maxIter) {
+                  data[idx++] = 7;
+                  data[idx++] = 8;
+                  data[idx++] = 12;
+                  data[idx++] = 255;
+                } else {
+                  const smoothIter = iter + 1 - Math.log2(Math.max(1, Math.log2(magSq) * 0.5));
+                  const t = smoothIter * colorFrequency + hueShift;
+                  data[idx++] = Math.floor((aR + bR * Math.cos(TWO_PI * (cR * t + dR))) * 255);
+                  data[idx++] = Math.floor((aG + bG * Math.cos(TWO_PI * (cG * t + dG))) * 255);
+                  data[idx++] = Math.floor((aB + bB * Math.cos(TWO_PI * (cB * t + dB))) * 255);
+                  data[idx++] = 255;
+                }
+              }
+              py++;
+            }
+
+            this.ctx.putImageData(imgData, 0, 0);
+            if (py < height) {
+              requestAnimationFrame(processChunk);
+            }
+          };
+
+          requestAnimationFrame(processChunk);
+        }
+      }
+
+      // --------------------------------------------------------------------------
+      // 5. APPLICATION STATE & INITIALIZATION
+      // --------------------------------------------------------------------------
+      const canvas = document.getElementById('fractalCanvas');
+      const canvasWrapper = document.getElementById('canvasWrapper');
+
+      const webglRenderer = new WebGLFractalRenderer(canvas, false);
+      const cpuFallbackRenderer = !webglRenderer.isSupported ? new ChunkedCPURenderer(canvas) : null;
+
+      if (!webglRenderer.isSupported) {
+        const badge = document.getElementById('gpuEngineBadge');
+        badge.textContent = 'CPU SAFE MODE';
+        badge.className = 'text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30';
+      }
+
+      const state = {
+        seed: 'COSMOS-7749',
+        overrides: {
+          formula: 'auto',
+          palette: 'auto',
+          maxIter: 220,
+          hueShift: 0,
+        },
+        camera: {
+          centerX: 0,
+          centerY: 0,
+          zoom: 0.92,
+        },
+        config: null,
+        rafScheduled: false,
+        isExporting: false,
+      };
+
+      // DOM Elements
+      const seedInput = document.getElementById('seedInput');
+      const btnGenerate = document.getElementById('btnGenerate');
+      const btnRandomSeed = document.getElementById('btnRandomSeed');
+      const btnCopySeed = document.getElementById('btnCopySeed');
+
+      const btnZoomIn = document.getElementById('btnZoomIn');
+      const btnZoomOut = document.getElementById('btnZoomOut');
+      const btnResetView = document.getElementById('btnResetView');
+
+      const formulaSelect = document.getElementById('formulaSelect');
+      const paletteSelect = document.getElementById('paletteSelect');
+      const iterSlider = document.getElementById('iterSlider');
+      const iterValue = document.getElementById('iterValue');
+      const hueSlider = document.getElementById('hueSlider');
+      const hueValue = document.getElementById('hueValue');
+
+      const exportResSelect = document.getElementById('exportResSelect');
+      const btnDownload = document.getElementById('btnDownload');
+      const downloadBtnText = document.getElementById('downloadBtnText');
+      const downloadProgressFill = document.getElementById('downloadProgressFill');
+
+      const hudFormula = document.getElementById('hudFormula');
+      const hudParamC = document.getElementById('hudParamC');
+      const hudZoom = document.getElementById('hudZoom');
+
+      const toggleTuningBtn = document.getElementById('toggleTuningBtn');
+      const tuningBody = document.getElementById('tuningBody');
+      const tuningChevron = document.getElementById('tuningChevron');
+      const toastBanner = document.getElementById('toastBanner');
+      const toastMessage = document.getElementById('toastMessage');
+
+      // --------------------------------------------------------------------------
+      // 6. INSTANT 60 FPS VIEWPORT SCHEDULER
+      // --------------------------------------------------------------------------
+      function resizeCanvasToContainer() {
+        const rect = canvasWrapper.getBoundingClientRect();
+        // Cap DPR at 1.5 so high-DPI mobile screens run effortlessly at 60 FPS
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        const targetW = Math.max(120, Math.floor(rect.width * dpr));
+        const targetH = Math.max(120, Math.floor(rect.height * dpr));
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+      }
+
+      function requestRender() {
+        if (state.rafScheduled) return;
+        state.rafScheduled = true;
+        requestAnimationFrame(() => {
+          state.rafScheduled = false;
+          resizeCanvasToContainer();
+          if (webglRenderer.isSupported) {
+            webglRenderer.render(state.config, state.camera);
+          } else {
+            cpuFallbackRenderer.render(state.config, state.camera);
+          }
+        });
+      }
+
+      const FORMULA_LABELS = {
+        julia: 'Julia Set · z² + c',
+        multibrot: 'Multibrot Julia · zᵈ + c',
+        burningship: 'Burning Ship · (|Re| + i|Im|)² + c',
+        tricorn: 'Tricorn · conj(z)² + c',
+        phoenix: 'Phoenix · z² + c + p·zₙ₋₁',
+        trig: 'Complex Trig · f(z) · c',
+      };
+
+      function updateHUD() {
+        const cfg = state.config;
+        let label = FORMULA_LABELS[cfg.family] || cfg.family;
+        if (cfg.family === 'multibrot') {
+          label = `Multibrot Julia · z^${cfg.power} + c`;
+        }
+        hudFormula.textContent = label;
+
+        const sign = cfg.cIm >= 0 ? '+' : '-';
+        hudParamC.textContent = `${cfg.cRe.toFixed(4)} ${sign} ${Math.abs(cfg.cIm).toFixed(4)}i`;
+
+        const z = state.camera.zoom;
+        hudZoom.textContent = z >= 1000 ? `${z.toExponential(2)}×` : `${z.toFixed(2)}×`;
+      }
+
+      function applySeedAndRender(resetCamera = true) {
+        const rawCode = seedInput.value.trim() || 'COSMOS-7749';
+        state.seed = rawCode;
+        state.config = deriveConfigFromSeed(rawCode, state.overrides);
+
+        if (resetCamera) {
+          state.camera.centerX = state.config.defaultCenterX;
+          state.camera.centerY = state.config.defaultCenterY;
+          state.camera.zoom = state.config.defaultZoom;
+        }
+
+        updateHUD();
+        requestRender();
+      }
+
+      function generateRandomCode() {
+        const prefixes = [
+          'AETHER', 'NOVA', 'ZENITH', 'QUASAR', 'VORTEX', 'PRISM',
+          'SOLARIS', 'KINETIC', 'CIPHER', 'ORION', 'HELIX', 'LYRA',
+          'CHRONO', 'ECLIPSE', 'VERTEX', 'FRACTAL', 'MIRAGE', 'PULSE'
+        ];
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+        let suffix = '';
+        for (let i = 0; i < 4; i++) {
+          suffix += chars[Math.floor(Math.random() * chars.length)];
+        }
+        const code = `${prefix}-${suffix}`;
+        seedInput.value = code;
+        applySeedAndRender(true);
+      }
+
+      function showToast(msg) {
+        toastMessage.textContent = msg;
+        toastBanner.classList.remove('hidden');
+        toastBanner.classList.add('flex');
+        clearTimeout(toastBanner._timer);
+        toastBanner._timer = setTimeout(() => {
+          toastBanner.classList.add('hidden');
+          toastBanner.classList.remove('flex');
+        }, 2500);
+      }
+
+      // --------------------------------------------------------------------------
+      // 7. INTERACTIVE PAN, SCROLL-ZOOM & MOBILE PINCH-TO-ZOOM
+      // --------------------------------------------------------------------------
+      function screenToComplex(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const nx = (clientX - rect.left) / rect.width - 0.5;
+        const ny = (clientY - rect.top) / rect.height - 0.5;
+
+        const aspect = rect.width / rect.height;
+        const baseScale = 3.2 / state.camera.zoom;
+        const scaleX = aspect >= 1 ? baseScale * aspect : baseScale;
+        const scaleY = aspect >= 1 ? baseScale : baseScale / aspect;
+
+        // Account for subtle seed rotation
+        const rx = nx * scaleX;
+        const ry = ny * scaleY;
+        const cr = Math.cos(state.config.rotation);
+        const sr = Math.sin(state.config.rotation);
+
+        return {
+          re: state.camera.centerX + (rx * cr - ry * sr),
+          im: state.camera.centerY + (rx * sr + ry * cr),
+        };
+      }
+
+      function zoomAtPoint(factor, clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const cx = clientX !== undefined ? clientX : rect.left + rect.width * 0.5;
+        const cy = clientY !== undefined ? clientY : rect.top + rect.height * 0.5;
+
+        const before = screenToComplex(cx, cy);
+        state.camera.zoom = Math.max(0.25, Math.min(1e7, state.camera.zoom * factor));
+        const after = screenToComplex(cx, cy);
+
+        state.camera.centerX += before.re - after.re;
+        state.camera.centerY += before.im - after.im;
+
+        updateHUD();
+        requestRender();
+      }
+
+      canvas.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          const factor = e.deltaY < 0 ? 1.28 : 1 / 1.28;
+          zoomAtPoint(factor, e.clientX, e.clientY);
+        },
+        { passive: false }
+      );
+
+      // Multi-pointer tracking for smooth drag + mobile pinch-to-zoom
+      const activePointers = new Map();
+      let isDragging = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let dragStartCamX = 0;
+      let dragStartCamY = 0;
+      let pointerDownTime = 0;
+      let lastTapTime = 0;
+      let prevPinchDist = 0;
+
+      canvas.addEventListener('pointerdown', (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          isDragging = true;
+          pointerDownTime = performance.now();
+          dragStartX = e.clientX;
+          dragStartY = e.clientY;
+          dragStartCamX = state.camera.centerX;
+          dragStartCamY = state.camera.centerY;
+        } else if (activePointers.size === 2) {
+          isDragging = false;
+          const pts = Array.from(activePointers.values());
+          prevPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          if (prevPinchDist > 0 && dist > 0) {
+            const factor = dist / prevPinchDist;
+            const midX = (pts[0].x + pts[1].x) * 0.5;
+            const midY = (pts[0].y + pts[1].y) * 0.5;
+            zoomAtPoint(factor, midX, midY);
+          }
+          prevPinchDist = dist;
+          return;
+        }
+
+        if (!isDragging) return;
+        const rect = canvas.getBoundingClientRect();
+        const dx = (e.clientX - dragStartX) / rect.width;
+        const dy = (e.clientY - dragStartY) / rect.height;
+
+        const aspect = rect.width / rect.height;
+        const baseScale = 3.2 / state.camera.zoom;
+        const scaleX = aspect >= 1 ? baseScale * aspect : baseScale;
+        const scaleY = aspect >= 1 ? baseScale : baseScale / aspect;
+
+        const rx = dx * scaleX;
+        const ry = dy * scaleY;
+        const cr = Math.cos(state.config.rotation);
+        const sr = Math.sin(state.config.rotation);
+
+        state.camera.centerX = dragStartCamX - (rx * cr - ry * sr);
+        state.camera.centerY = dragStartCamY - (rx * sr + ry * cr);
+        requestRender();
+      });
+
+      function handlePointerEnd(e) {
+        const wasSingle = activePointers.size === 1;
+        activePointers.delete(e.pointerId);
+
+        if (activePointers.size < 2) {
+          prevPinchDist = 0;
+        }
+
+        if (wasSingle && isDragging) {
+          isDragging = false;
+          const moveDist = Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY);
+          const elapsed = performance.now() - pointerDownTime;
+
+          if (moveDist < 6 && elapsed < 300) {
+            const now = performance.now();
+            if (e.shiftKey || now - lastTapTime < 280) {
+              zoomAtPoint(0.5, e.clientX, e.clientY);
+              lastTapTime = 0;
+            } else {
+              zoomAtPoint(2.0, e.clientX, e.clientY);
+              lastTapTime = now;
+            }
+          }
+        }
+      }
+
+      canvas.addEventListener('pointerup', handlePointerEnd);
+      canvas.addEventListener('pointercancel', handlePointerEnd);
+
+      // --------------------------------------------------------------------------
+      // 8. BULLETPROOF TILED OFFSCREEN WEBGL + ASYNC toBlob() PNG EXPORT
+      //    Renders up to 4K (3840x2160) in small 512x512 GPU tiles across animation
+      //    frames so the browser UI NEVER freezes or runs out of GPU memory!
+      // --------------------------------------------------------------------------
+      function resetDownloadButton() {
+        state.isExporting = false;
+        btnDownload.disabled = false;
+        downloadProgressFill.style.width = '0%';
+        downloadBtnText.textContent = 'Download High-Res PNG';
+      }
+
+      function exportHighResPNG() {
+        if (state.isExporting) return;
+        state.isExporting = true;
+        btnDownload.disabled = true;
+
+        const [outW, outH] = exportResSelect.value.split('x').map(Number);
+        const TILE_SIZE = 512;
+
+        // Offscreen 2D master canvas where GPU tiles are composited
+        const masterCanvas = document.createElement('canvas');
+        masterCanvas.width = outW;
+        masterCanvas.height = outH;
+        const masterCtx = masterCanvas.getContext('2d', { alpha: false });
+
+        // Dedicated small 512x512 WebGL tile canvas (ultra-fast & mobile GPU safe)
+        const tileCanvas = document.createElement('canvas');
+        tileCanvas.width = TILE_SIZE;
+        tileCanvas.height = TILE_SIZE;
+        const tileRenderer = new WebGLFractalRenderer(tileCanvas, true);
+
+        const cols = Math.ceil(outW / TILE_SIZE);
+        const rows = Math.ceil(outH / TILE_SIZE);
+        const totalTiles = cols * rows;
+        let currentTile = 0;
+
+        downloadBtnText.textContent = `Rendering ${outW}×${outH}... 0%`;
+        downloadProgressFill.style.width = '2%';
+
+        function renderNextTile() {
+          if (!tileRenderer.isSupported) {
+            // Fallback: copy current live canvas scaled smoothly if WebGL is unavailable
+            masterCtx.drawImage(canvas, 0, 0, outW, outH);
+            finalizeBlobDownload(masterCanvas, outW, outH);
+            return;
+          }
+
+          if (currentTile >= totalTiles) {
+            downloadBtnText.textContent = 'Encoding PNG...';
+            downloadProgressFill.style.width = '98%';
+            requestAnimationFrame(() => finalizeBlobDownload(masterCanvas, outW, outH));
+            return;
+          }
+
+          const col = currentTile % cols;
+          const row = Math.floor(currentTile / cols);
+
+          const x = col * TILE_SIZE;
+          const yTop = row * TILE_SIZE;
+          const tileW = Math.min(TILE_SIZE, outW - x);
+          const tileH = Math.min(TILE_SIZE, outH - yTop);
+
+          // WebGL gl_FragCoord has origin at bottom-left, so compute bottom-left offset
+          const glOffsetY = outH - (yTop + tileH);
+
+          if (tileCanvas.width !== tileW || tileCanvas.height !== tileH) {
+            tileCanvas.width = tileW;
+            tileCanvas.height = tileH;
+          }
+
+          tileRenderer.render(state.config, state.camera, {
+            fullWidth: outW,
+            fullHeight: outH,
+            offsetX: x,
+            offsetY: glOffsetY,
+          });
+
+          masterCtx.drawImage(tileCanvas, 0, 0, tileW, tileH, x, yTop, tileW, tileH);
+
+          currentTile++;
+          const pct = Math.min(95, Math.round((currentTile / totalTiles) * 95));
+          downloadProgressFill.style.width = `${pct}%`;
+          downloadBtnText.textContent = `Rendering ${outW}×${outH}... ${pct}%`;
+
+          // Yield to browser frame so UI stays 100% responsive
+          requestAnimationFrame(renderNextTile);
+        }
+
+        requestAnimationFrame(renderNextTile);
+      }
+
+      function finalizeBlobDownload(masterCanvas, outW, outH) {
+        try {
+          const safeCode =
+            state.seed
+              .replace(/[^a-zA-Z0-9_-]/g, '_')
+              .replace(/_+/g, '_')
+              .slice(0, 32) || 'FRACTAL';
+          const filename = `fractal-${safeCode}-${outW}x${outH}.png`;
+
+          // Asynchronous toBlob() prevents memory spikes and browser freezes
+          masterCanvas.toBlob(
+            (blob) => {
+              if (!blob) {
+                showToast('Export failed — try a smaller resolution.');
+                resetDownloadButton();
+                return;
+              }
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = filename;
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+
+              setTimeout(() => URL.revokeObjectURL(url), 10000);
+              downloadProgressFill.style.width = '100%';
+              downloadBtnText.textContent = 'Downloaded!';
+              showToast(`Saved ${filename}`);
+
+              setTimeout(resetDownloadButton, 900);
+            },
+            'image/png'
+          );
+        } catch (err) {
+          console.error('PNG export error:', err);
+          showToast('Export error — please try again.');
+          resetDownloadButton();
+        }
+      }
+
+      // --------------------------------------------------------------------------
+      // 9. EVENT LISTENERS & STARTUP
+      // --------------------------------------------------------------------------
+      btnGenerate.addEventListener('click', () => applySeedAndRender(true));
+
+      seedInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applySeedAndRender(true);
+        }
+      });
+
+      // Instant live GPU update as you type!
+      seedInput.addEventListener('input', () => {
+        applySeedAndRender(true);
+      });
+
+      btnRandomSeed.addEventListener('click', generateRandomCode);
+
+      btnCopySeed.addEventListener('click', () => {
+        const tempInput = document.createElement('input');
+        tempInput.value = seedInput.value.trim() || state.seed;
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        try {
+          document.execCommand('copy');
+          showToast(`Copied "${tempInput.value}" to clipboard`);
+        } catch (err) {
+          showToast('Unable to copy code');
+        }
+        document.body.removeChild(tempInput);
+      });
+
+      document.querySelectorAll('.sample-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          seedInput.value = btn.getAttribute('data-sample');
+          applySeedAndRender(true);
+        });
+      });
+
+      btnZoomIn.addEventListener('click', () => zoomAtPoint(2.0));
+      btnZoomOut.addEventListener('click', () => zoomAtPoint(0.5));
+      btnResetView.addEventListener('click', () => {
+        state.camera.centerX = state.config.defaultCenterX;
+        state.camera.centerY = state.config.defaultCenterY;
+        state.camera.zoom = state.config.defaultZoom;
+        updateHUD();
+        requestRender();
+      });
+
+      formulaSelect.addEventListener('change', () => {
+        state.overrides.formula = formulaSelect.value;
+        applySeedAndRender(true);
+      });
+
+      paletteSelect.addEventListener('change', () => {
+        state.overrides.palette = paletteSelect.value;
+        applySeedAndRender(false);
+      });
+
+      iterSlider.addEventListener('input', () => {
+        const val = parseInt(iterSlider.value, 10);
+        iterValue.textContent = val;
+        state.overrides.maxIter = val;
+        state.config.maxIter = val;
+        requestRender();
+      });
+
+      hueSlider.addEventListener('input', () => {
+        const val = parseInt(hueSlider.value, 10);
+        hueValue.textContent = `${val}°`;
+        state.overrides.hueShift = val;
+        state.config.hueShift = val / 360;
+        requestRender();
+      });
+
+      toggleTuningBtn.addEventListener('click', () => {
+        const isHidden = tuningBody.classList.toggle('hidden');
+        tuningChevron.classList.toggle('rotate-180', !isHidden);
+      });
+
+      btnDownload.addEventListener('click', exportHighResPNG);
+
+      window.addEventListener('resize', () => {
+        requestRender();
+      });
+
+      window.addEventListener('load', () => {
+        applySeedAndRender(true);
+      });
+    })();
+  </script>
+</body>
+</html>
